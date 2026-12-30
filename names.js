@@ -1,0 +1,217 @@
+(function (root) {
+  'use strict';
+  const flat = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const slug = (s) => flat(s).replace(/ /g, '-');
+  const ART = /^(?:el|la|los|las|els|les|l|o|a|os|as|es|sa|ses|n|en) /;
+  const CAST = { coruna: 'a coruna', 'la coruna': 'a coruna', lerida: 'lleida', gerona: 'girona', orense: 'ourense', poyo: 'poio', villagarcia: 'vilagarcia', 'villagarcia de arosa': 'vilagarcia de arousa', rianjo: 'rianxo', arosa: 'arousa',
+    mahon: 'mao', ibiza: 'eivissa', ciudadela: 'ciutadella', fuenterrabia: 'hondarribia', mondragon: 'arrasate', vergara: 'bergara', oyarzun: 'oiartzun', guetaria: 'getaria', guecho: 'getxo', baracaldo: 'barakaldo', santurce: 'santurtzi',
+    guernica: 'gernika', lequeitio: 'lekeitio', 'san baudilio': 'sant boi' };
+  const SHORT = new Map(Object.entries({ sta: 'santa', sto: 'santo', sn: 'san', vva: 'villanueva', vvo: 'villanuevo', pto: 'puerto', cd: 'ciudad', gral: 'general', ntra: 'nuestra', sra: 'senora', fco: 'francisco', ma: 'maria', gpe: 'guadalupe' }));
+  const LAND = { es: ['espana', 'spain'], mx: ['mexico', 'mejico'], ar: ['argentina'], co: ['colombia'], pe: ['peru'], ve: ['venezuela'], cl: ['chile'], ec: ['ecuador'], gt: ['guatemala'], cu: ['cuba'], bo: ['bolivia'], do: ['republica dominicana', 'dominicana'],
+    hn: ['honduras'], py: ['paraguay'], sv: ['el salvador', 'salvador'], ni: ['nicaragua'], cr: ['costa rica'], pa: ['panama'], uy: ['uruguay'], pr: ['puerto rico'], br: ['brasil', 'brazil'], pt: ['portugal'], us: ['estados unidos', 'united states', 'usa'] };
+  function keysOf(names) {
+    const out = new Set();
+    for (const x of names.filter(Boolean)) {
+      for (const p of [...x.split(/[/|]/), x.split('|')[0]]) { const k = flat(p); out.add(k); out.add(k.replace(ART, '')); }
+    }
+    out.delete('');
+    return [...out];
+  }
+  const near = (p) => slug(p.startsWith('Araba') ? p : p.split('/')[0]);
+  function addresses(l, old) {
+    const n = new Map();
+    for (const t of l.filter((x) => !old[x.id])) { const k = slug(t.name); n.set(k, (n.get(k) || 0) + 1); }
+    for (const t of l) { const k = slug(t.name); t.slug = old[t.id] || (n.get(k) > 1 ? k + '-' + near(t.prov) : k); }
+    return l;
+  }
+  function others(name, main, l) {
+    const own = new Set(keysOf([name, main]).map((k) => sound(k).slice(0, 2))), alt = l.filter(Boolean), as = alt.filter((x) => keysOf([x]).some((k) => own.has(sound(k).slice(0, 2))));
+    const keys = keysOf([name, main, ...as]);
+    return { alt, keys, part: keysOf(alt).filter((k) => !keys.includes(k)) };
+  }
+  const spain = (j) => addresses(j.t.map((a) => ({ id: a[0], cc: 'es', name: a[1], n: a[2], pop: a[3], lon: a[4], lat: a[5], prov: j.prov[a[0].slice(0, 2)] || '', main: a[7] ? a[6] : '',
+    ...others(a[1], a[7] ? a[6] : '', [a[6], ...(a[8] || '').split('|')]) })), j.slug || {});
+  const SPANISH = { port: 'puerto', porto: 'puerto', platja: 'playa', platges: 'playas', praia: 'playa', grau: 'grao', sant: 'san', vila: 'villa', vilanova: 'villanueva', vilafranca: 'villafranca', barri: 'barrio', bairro: 'barrio', estacio: 'estacion', colonia: 'colonia', torre: 'torre', illa: 'isla', castell: 'castillo', pont: 'puente', ponte: 'puente', serra: 'sierra', vall: 'valle', els: 'los', les: 'las', os: 'los', as: 'las', dos: 'de los', das: 'de las', do: 'del', da: 'de la', i: 'y', e: 'y', nou: 'nuevo', nova: 'nueva', vell: 'viejo', vella: 'vieja' };
+  function inSpanish(name, pairs) {
+    const w = name.toLowerCase().replace(/ç/g, 's').replace(/\bd['’]/g, 'de ').replace(/\b[ls]['’]/g, ''), k = flat(w).split(' ').map((x) => pairs[x] || (Object.prototype.hasOwnProperty.call(SPANISH, x) ? SPANISH[x] : x)).join(' ');
+    return k === flat(name) ? '' : k;
+  }
+  const BOTH = /^(0[378]|1[257]|2[57]|3[26]|4[36])/;
+  function wordsOf(o) {
+    const out = {}, own = o.name.split('/'), l = own.length > 1 ? own : [o.name, o.alt[1] || o.alt[0] || ''], [a, b] = l.map((x) => flat(x || '').split(' '));
+    if (b && a.length === b.length) a.forEach((x, n) => { if (x !== b[n] && x.length > 3 && x.slice(0, 1) === b[n].slice(0, 1)) out[x] = b[n]; });
+    return out;
+  }
+  const SHORE = { port: ['port', 'puerto'], porto: ['porto', 'puerto'], puerto: ['puerto'], platja: ['platja', 'playa'], praia: ['praia', 'playa'], playa: ['playa'], grau: ['grau', 'grao'], grao: ['grao'], estacio: ['estacio', 'estacion'], estacion: ['estacion'] };
+  function ofTown(name, o) {
+    const w = flat(name).replace(ART, '').split(' ').filter((x) => x !== 'i' && x !== 'y');
+    if (!w.every((x) => Object.prototype.hasOwnProperty.call(SHORE, x))) return [];
+    return w.flatMap((x) => SHORE[x]).flatMap((x) => [o.name, o.main, ...o.alt].filter(Boolean).flatMap((n) => n.split('/')).map((n) => x + ' de ' + n));
+  }
+  function hamlets(j, l) {
+    const by = new Map(l.map((t) => [t.id, t])), out = [];
+    for (const ine of Object.keys(j)) {
+      const o = by.get(ine), of = o ? j[ine] : [], pairs = o && BOTH.test(ine) ? wordsOf(o) : null;
+      for (const a of of) out.push({ id: ine + '-' + a[0], cc: 'es', name: a[1], n: a[2], pop: a[3], lon: a[4], lat: a[5], prov: o.prov, of: ine, ofName: o.name, slug: o.slug, main: '', alt: [], keys: keysOf([a[1], pairs && inSpanish(a[1], pairs), ...ofTown(a[1], o)]), part: [] });
+    }
+    return out;
+  }
+  function abroad(j, cc) {
+    const two = {};
+    for (const v of Object.values(j.same || {})) if (Array.isArray(v) && v[1]) two[v[0]] = [...(two[v[0]] || []), v[1]];
+    return j.t.filter((a) => a[5] > 0).map((a) => ({ id: a[0], cc, name: a[1], n: a[5], pop: a[8] || 0, lon: a[4], lat: a[3], prov: a[2] || '', main: '', slug: '', ...others(a[1], '', [...(a[9] || '').split('|'), ...(two[a[0]] || [])]) }));
+  }
+  function how(x, k) {
+    if (x === k) return 0;
+    if (x.startsWith(k)) return x[k.length] === ' ' ? 1 : 2;
+    if (!x.includes(k)) return 9;
+    if ((' ' + x).includes(' ' + k)) return 3;
+    return k.length > 3 ? 5 : 9;
+  }
+  function row(t, r) { return [r, r < 4 ? r - Math.min(2.3, Math.log10(1 + (t.pop || 0)) * 0.46) : r, t]; }
+  function same(l, k) {
+    const out = [];
+    for (const t of l) {
+      let r = 9;
+      for (const x of t.keys) r = Math.min(r, how(x, k));
+      let p = 9;
+      for (const x of t.part) p = Math.min(p, how(x, k));
+      if (p < r) out.push([p + 0.3, p + 0.3, t]); else if (r < 9) out.push(row(t, r + (t.of ? 0.5 : 0)));
+    }
+    return out;
+  }
+  const sound = (k) => k.replace(/ /g, '').replace(/^sant(?=[bcdfgjlmnpqrv])/, 'san').replace(/tx|ch/g, '%').replace(/tz/g, 's').replace(/h/g, '').replace(/ll/g, 'y').replace(/[vw]/g, 'b').replace(/qu(?=[ei])|k|c(?![ei])/g, 'k')
+    .replace(/[zc]/g, 's').replace(/gu(?=[ei])/g, 'g').replace(/g(?=[ei])/g, 'j').replace(/n(?=[pb])/g, 'm').replace(/y$/, 'i').replace(/(.)\1/g, '$1');
+  let two = new Uint8Array(128), one = new Uint8Array(128), now = new Uint8Array(128);
+  function far(a0, b0, max) {
+    const a = a0.slice(0, 120), b = b0.slice(0, 120), m = b.length;
+    if (Math.abs(a.length - m) > max) return 99;
+    for (let j = 0; j <= m; j++) one[j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      let low = i;
+      now[0] = i;
+      for (let j = 1; j <= m; j++) {
+        let v = Math.min(one[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1), one[j] + 1, now[j - 1] + 1);
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, two[j - 2] + 1);
+        now[j] = v; low = Math.min(low, v);
+      }
+      if (low > max) return 99;
+      [two, one, now] = [one, now, two];
+    }
+    return one[m] > max ? 99 : one[m];
+  }
+  function letters(w) {
+    let m = 0;
+    for (const x of w) m |= 1 << (x.codePointAt(0) % 31);
+    return m;
+  }
+  function bits(m) {
+    let n = 0;
+    for (let x = m; x; x &= x - 1) n++;
+    return n;
+  }
+  const bare = (k) => k.replace(/ (?:de|del|la|el|los|las|do|da|dos|das|y|i|e|en|d|sa)(?= )/g, '').replace(/ /g, '');
+  const KEPT = new WeakMap();
+  function heard(t) {
+    if (!KEPT.has(t)) KEPT.set(t, [...t.keys, ...t.part].map((x) => { const w = x.replace(/ /g, ''); return [sound(x), w, letters(w), bare(x)]; }));
+    return KEPT.get(t);
+  }
+  function wrong(c, x, max) {
+    const d = far(c, x, max), begin = c.length > 5 && x.length > c.length ? far(c, x.slice(0, c.length), max) : 99;
+    return Math.min(1 + d, 1.6 + begin);
+  }
+  const longer = (k, x, t) => x.length > 3 && !t.of && k.replace(/ /g, '').startsWith(x) && k.startsWith(x.slice(0, 4)) && t.keys.some((y) => k.startsWith(y + ' '));
+  function unlike(w, [y, x, m, b], t) {
+    if (y === w.s) return 0;
+    let r = longer(w.k, x, t) ? 2.5 : 9;
+    if (w.s.length > 3 && y.startsWith(w.s)) r = 1;
+    if (w.max && r > 1 && w.b.length > 7 && (b !== x || w.b !== w.c) && Math.abs(b.length - w.b.length) <= w.max) r = Math.min(r, 1.1 + far(w.b, b, w.max));
+    if (w.max && r > 1 && x.length >= w.c.length - w.max && bits(w.has & ~m) <= w.max) r = Math.min(r, wrong(w.c, x, w.max));
+    return r;
+  }
+  function alike(l, k0) {
+    const k = k0.replace(ART, ''), c = k.replace(/ /g, ''), w = { k, c, s: sound(k), b: bare(k), has: letters(c), max: [5, 9].filter((n) => c.length >= n).length }, out = [];
+    for (const t of l) {
+      const r = Math.min(9, ...heard(t).map((x) => unlike(w, x, t)));
+      if (r < 9) out.push([r, r + (t.of ? 0.5 : 0), t]);
+    }
+    return out.some((r) => r[0] < 2.5) ? out.filter((r) => r[0] < 2.5) : out;
+  }
+  function nearest(l, k0) {
+    const c = k0.replace(ART, '').replace(/ /g, ''), has = letters(c), out = [];
+    let worst = 0.75;
+    for (const t of l) {
+      let r = 9;
+      for (const [, x, m] of heard(t)) {
+        const n = Math.max(c.length, x.length), max = Math.floor(worst * n);
+        if (bits(has & ~m) <= max) r = Math.min(r, far(c, x, max) / n);
+      }
+      if (r <= worst) { out.push([9, r, t]); if (out.length > 60) { out.sort(best); out.length = 3; worst = out[2][1]; } }
+    }
+    return out.sort(best).slice(0, 3);
+  }
+  const best = (a, b) => a[1] - b[1] || (b[2].pop || 0) - (a[2].pop || 0);
+  const long = (k) => { const w = k.split(' '); return w.map((x, i) => ((i < w.length - 1 && SHORT.get(x)) || x)).join(' '); };
+  function read(q0) {
+    const q = String(q0).slice(0, 90).replace(/(^|\s)(?:st|s)\.\s?(?=\S)/gi, '$1San '), at = q.search(/[,(]/), a = flat(at < 0 ? q : q.slice(0, at)), b = at < 0 ? '' : flat(q.slice(at));
+    if (!a) return [b, ''];
+    return [long(a), ART.test(b + ' ') && !b.includes(' ') ? '' : b];
+  }
+  const inside = (t, where) => (' ' + flat(t.prov + ' ' + (t.ofName || ''))).includes(' ' + where);
+  const landOf = (w) => Object.keys(LAND).find((cc) => LAND[cc].includes(w)) || '';
+  const good = (rows) => rows.some((r) => r[0] < 4.6);
+  function exact(l, k, where) {
+    if (where) return same(l.filter((t) => inside(t, where)), CAST[k] || k);
+    let rows = same(l, CAST[k] || k);
+    const w = k.split(' ');
+    for (let i = w.length - 1; i > 0 && !good(rows); i--) {
+      const head = w.slice(0, i).join(' '), tail = w.slice(i).join(' ');
+      if (tail.length > 2 && !ART.test(tail + ' ')) { const some = same(l, CAST[head] || head).filter((r) => r[0] < 4.6 && inside(r[2], tail)); if (some.length) rows = some; }
+    }
+    return rows;
+  }
+  function search(l, small, text) {
+    const [k, w] = read(text), where = landOf(w) ? '' : w;
+    if (!k) return [];
+    const all = k.length > 2 ? [...l, ...small] : l;
+    let rows = exact(all, k, where);
+    if (!good(rows) && /\S\/\S/.test(text)) return search(l, small, text.split('/')[0]);
+    if (!good(rows) && where) rows = exact(all, k, '');
+    if (!good(rows) && k.length > 3) {
+      const here = where ? all.filter((t) => inside(t, where)) : [], some = [here, l, small].reduce((r, x) => (r.length ? r : alike(x, k)), []);
+      rows = [...some, ...rows.map((r) => [r[0] + 5, r[1] + 5, r[2]])];
+      if (!rows.length) return nearest(l, k).map((r) => ({ ...r[2], near: true }));
+    }
+    if (k.length > 3 && !where && !rows.some((r) => !r[2].of && r[0] < 0.3)) { const s = sound(k); rows.push(...l.filter((t) => heard(t).some((x) => x[0] === s) && !rows.some((r) => r[2] === t)).map((t) => [0.6, 0, t])); }
+    return rows.sort(best).slice(0, 8).map((r) => r[2]);
+  }
+  const under = (...l) => l.filter((x, i) => x && l.indexOf(x) === i).join(', '), clean = (x) => x.charAt(0).toUpperCase() + x.slice(1).replace(/\|/g, '/');
+  function said(t, text) {
+    const k = read(text)[0], has = (x) => (' ' + flat(x)).includes(' ' + k);
+    if (t.of) return [clean(t.name), under(t.ofName, t.prov)];
+    const other = t.near || has(t.name) ? '' : [t.main, ...t.alt].find((x) => x && has(x));
+    return other ? [clean(other), under(clean(t.name), t.prov)] : [clean(t.name), t.prov];
+  }
+  function book(json) {
+    const kept = new Map();
+    function once(name, make) {
+      if (!kept.has(name)) { const p = make(); kept.set(name, p); p.catch(() => { kept.delete(name); }); }
+      return kept.get(name);
+    }
+    async function read1(cc) { const j = await json(cc === 'es' ? 'index.json' : cc + '.json'); return cc === 'es' ? spain(j) : abroad(j, cc); }
+    async function read2() { const [j, l] = await Promise.all([json('villages.json'), list()]); return hamlets(j, l); }
+    const list = (cc) => once(cc || 'es', () => read1(cc || 'es')), villages = () => once('villages', read2);
+    let ready = false;
+    async function find(text, o) {
+      const cc = (o && o.cc) || 'es', l = await list(cc), more = cc === 'es' && read(text)[0].length > 2;
+      if (more && o && o.first && !ready) { const r = search(l, [], text); if (r.length && !r[0].near) o.first(r); }
+      const small = more ? await villages().catch(() => []) : [];
+      ready = ready || small.length > 0;
+      return search(l, small, text);
+    }
+    return { list, villages, find };
+  }
+  const API = { book, said, search, spain, hamlets, abroad, keysOf, flat, slug, landOf, read };
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  root.TownNames = API;
+})(typeof window !== 'undefined' ? window : globalThis);

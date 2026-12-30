@@ -1,0 +1,9 @@
+.lt-t { margin: 18px 18px 4px; font-size: 22px; line-height: 1.2; font-weight: 700; }
+.lt-n { margin: 0 18px 12px; color: #b4bcc5; }
+.lt-see { margin: 0 18px; }
+.lt-c { display: block; width: 100%; height: auto; border-radius: 14px; }
+.lt-row { display: flex; gap: 10px; margin: 14px 18px 18px; }
+.lt-b { flex: 1; min-height: 52px; padding: 10px 16px; border: 0; border-radius: 14px; color: #1d1204; background: #ffc67d; font: 700 18px/1.1 Overpass, "Helvetica Neue", Arial, sans-serif; cursor: pointer; }
+.lt-2 { color: #f3f4ef; background: #23282d; }
+.lt-b:disabled { opacity: .55; }
+.lt-b:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }

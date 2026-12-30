@@ -1,0 +1,1 @@
+Los nombres y los lugares de esta carpeta son de los colaboradores de OpenStreetMap, con la licencia ODbL 1.0 (https://opendatacommons.org/licenses/odbl/1-0/), y de GeoNames, con la licencia CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Los archivos .json se pueden usar y cambiar si se citan los dos y se comparten con la misma licencia ODbL.
